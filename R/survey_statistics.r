@@ -134,16 +134,24 @@ survey_mean <- function(
                        deff = deff, df = df, .svy = cur_svy()))
   }
   stop_for_factor(x)
+  if (proportion && !isFALSE(deff)) {
+    warning("Cannot calculate design effects on proportions.", call. = FALSE)
+  }
+  empty_deff <- if (proportion) FALSE else deff
+  if (!is.null(x) && (length(x) == 0 || ((na.rm || proportion) && all(is.na(x))))) {
+    fill <- if (na.rm || length(x) == 0) NaN else NA_real_
+    return(get_empty_var_est(vartype, level = level, deff = empty_deff, fill = fill))
+  }
+  if (!proportion && is.logical(x)) x <- as.integer(x)
+  .svy <- set_survey_vars(.svy, x)
+  if (!is.null(x) && na.rm && all_missing_or_zero_weight(.svy)) {
+    return(get_empty_var_est(vartype, level = level, deff = empty_deff, fill = NaN))
+  }
   if (!proportion) {
-    if (is.logical(x)) x <- as.integer(x)
-    .svy <- set_survey_vars(.svy, x)
     stat <- survey::svymean(~`__SRVYR_TEMP_VAR__`, .svy, na.rm = na.rm, deff = deff)
     out <- get_var_est(stat, vartype, level = level, df = df, deff = deff)
     out
   } else {
-    if (!isFALSE(deff)) warning("Cannot calculate design effects on proportions.", call. = FALSE)
-
-    .svy <- set_survey_vars(.svy, x)
     stat <- survey::svyciprop(
       ~`__SRVYR_TEMP_VAR__`, .svy, na.rm = na.rm, level = level, method = prop_method
     )

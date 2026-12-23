@@ -156,3 +156,117 @@ out_srvyr <- dstrata %>%
 test_that("deff and df work for grouped survey total",
           expect_df_equal(out_srvyr,
                           select(out_survey, -survey_total_se)))
+
+test_that("survey_mean returns NaN instead of 0 for all-NA and empty subsets (#209)", {
+  df <- tibble::tibble(
+    group = c("A", "A", "A", "B", "B", "B"),
+    x = c(1, 0, 1, NA_real_, NA_real_, NA_real_),
+    psu = 1:6,
+    w = rep(1, 6)
+  )
+  svy <- as_survey_design(df, psu, weights = w)
+
+  res_grouped <- svy %>%
+    group_by(group) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE))
+
+  expect_equal(res_grouped$m, c(2 / 3, NaN))
+  expect_true(is.nan(res_grouped$m[2]))
+  expect_true(is.nan(res_grouped$m_se[2]))
+  expect_type(res_grouped$m, "double")
+  expect_type(res_grouped$m_se, "double")
+
+  res_all_vartypes <- svy %>%
+    group_by(group) %>%
+    summarise(
+      m = survey_mean(
+        x,
+        na.rm = TRUE,
+        vartype = c("se", "ci", "var", "cv"),
+        level = c(0.9, 0.95),
+        deff = TRUE
+      )
+    )
+
+  expect_equal(
+    names(res_all_vartypes),
+    c("group", "m", "m_se", "m_low90", "m_upp90", "m_low95", "m_upp95", "m_var", "m_cv", "m_deff")
+  )
+  expect_true(all(vapply(res_all_vartypes[2, -1], is.nan, logical(1))))
+
+  res_vartype_null <- svy %>%
+    group_by(group) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE, vartype = NULL))
+
+  expect_equal(names(res_vartype_null), c("group", "m"))
+  expect_true(is.nan(res_vartype_null$m[2]))
+
+  res_ungrouped <- svy %>%
+    filter(group == "B") %>%
+    summarise(m = survey_mean(x, na.rm = TRUE))
+
+  expect_true(is.nan(res_ungrouped$m))
+  expect_true(is.nan(res_ungrouped$m_se))
+
+  res_empty_group <- svy %>%
+    group_by(group) %>%
+    filter(!is.na(x), .preserve = TRUE) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE))
+
+  expect_true(is.nan(res_empty_group$m[2]))
+  expect_true(is.nan(res_empty_group$m_se[2]))
+
+  res_prop <- svy %>%
+    group_by(group) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE, proportion = TRUE, vartype = c("se", "ci")))
+
+  expect_true(is.nan(res_prop$m[2]))
+  expect_true(is.nan(res_prop$m_se[2]))
+  expect_true(is.nan(res_prop$m_low[2]))
+  expect_true(is.nan(res_prop$m_upp[2]))
+
+  res_prop_narm_false <- svy %>%
+    group_by(group) %>%
+    summarise(m = survey_mean(x, na.rm = FALSE, proportion = TRUE))
+
+  expect_true(is.na(res_prop_narm_false$m[2]))
+  expect_true(is.na(res_prop_narm_false$m_se[2]))
+
+  svy_rep <- as_survey_rep(svy, type = "JK1")
+  res_rep <- svy_rep %>%
+    group_by(group) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE))
+
+  expect_equal(res_rep$m, c(2 / 3, NaN))
+  expect_true(is.nan(res_rep$m_se[2]))
+
+  svy_zero_w <- tibble::tibble(
+    group = c("A", "A", "B", "B"),
+    x = c(1, NA_real_, 5, NA_real_),
+    psu = 1:4,
+    w = c(1, 1, 0, 1)
+  ) %>%
+    as_survey_design(psu, weights = w) %>%
+    as_survey_rep(type = "JK1")
+
+  res_zero_w <- suppressWarnings(
+    svy_zero_w %>%
+      group_by(group) %>%
+      summarise(m = survey_mean(x, na.rm = TRUE))
+  )
+
+  expect_equal(res_zero_w$m, c(1, NaN))
+  expect_true(is.nan(res_zero_w$m_se[2]))
+
+  res_genuine_zero <- tibble::tibble(x = c(0, 0, 0), psu = 1:3, w = c(1, 1, 1)) %>%
+    as_survey_design(psu, weights = w) %>%
+    summarise(m = survey_mean(x, na.rm = TRUE))
+
+  expect_equal(res_genuine_zero$m, 0)
+  expect_equal(res_genuine_zero$m_se, 0)
+
+  expect_error(
+    svy %>% summarise(m = survey_mean(NULL, na.rm = TRUE)),
+    "__SRVYR_TEMP_VAR__"
+  )
+})

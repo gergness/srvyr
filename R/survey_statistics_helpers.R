@@ -177,31 +177,46 @@ get_var_est_quantile <- function(stat, vartype, q, level = 0.95, df = Inf) {
   as_srvyr_result_df(dplyr::bind_cols(out))
 }
 
-get_empty_var_est <- function(vartype, level = 0.95, deff = FALSE) {
+get_empty_var_est <- function(vartype, level = 0.95, deff = FALSE, fill = NA_real_) {
   out <- lapply(vartype, function(vvv) {
     if (vvv == "se") {
-      data.frame("_se" = NA, check.names = FALSE)
+      data.frame("_se" = fill, check.names = FALSE)
     } else if (vvv == "ci") {
       if (length(level) == 1) {
-        ci <- data.frame("_low" = NA, "_upp" = NA, check.names = FALSE)
+        ci <- data.frame("_low" = fill, "_upp" = fill, check.names = FALSE)
       } else {
         nms <- paste0(c("_low", "_upp"), rep(level, each = 2) * 100)
-        ci <- stats::setNames(as.data.frame(lapply(nms, NA)), nms)
+        ci <- stats::setNames(as.data.frame(rep(list(fill), length(nms))), nms)
       }
       ci
     } else if (vvv == "var") {
-      data.frame("_var" = NA, check.names = FALSE)
+      data.frame("_var" = fill, check.names = FALSE)
     } else if (vvv == "cv") {
-      data.frame("_cv" = NA, check.names = FALSE)
+      data.frame("_cv" = fill, check.names = FALSE)
     } else {
       stop(paste0("Unexpected vartype ", vvv))
     }
   })
-  out <- list(data.frame(coef = NA), out)
+  out <- c(list(data.frame(coef = fill)), out)
   if (!isFALSE(deff)) {
-    out[["_deff"]] <- NA
+    out <- c(out, list(data.frame("_deff" = fill, check.names = FALSE)))
   }
   as_srvyr_result_df(do.call(cbind, out))
+}
+
+all_missing_or_zero_weight <- function(.svy, name = "__SRVYR_TEMP_VAR__") {
+  vals <- if (inherits(.svy, c("twophase2", "twophase"))) {
+    .svy$phase1$sample$variables[[name]]
+  } else {
+    .svy$variables[[name]]
+  }
+  if (is.null(vals)) return(FALSE)
+  wts <- if (inherits(.svy, "svyrep.design")) {
+    stats::weights(.svy, type = "sampling")
+  } else {
+    stats::weights(.svy)
+  }
+  all(is.na(vals) | is.na(wts) | wts == 0)
 }
 
 
